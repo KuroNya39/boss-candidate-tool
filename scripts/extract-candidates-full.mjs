@@ -658,13 +658,25 @@ const EXTRACT_BASIC_INFO_SCRIPT = `(function() {
       var expectEl = posContent.querySelector('.value.job');
       var expectText = safeText(expectEl);
       if (expectText) {
-        var ep = expectText.split('\\u00b7').map(function(p){return p.trim();});
-        if (ep[0]) posInfo.expectCity = ep[0];
-        if (ep[1]) {
-          var ps = ep[1].split(/\\s+/);
-          if (ps[0]) posInfo.expectPosition = ps[0];
-          if (ps[1]) posInfo.expectSalary = ps[1];
+        // 卡片文案形如「城市 · 期望职位 薪资」：职位里可能自带「·」（「兼职·其他生产制造职位」），
+        // 末尾还可能挂「（行业 ）」标注。只按第一个「·」切城市，余下整体当职位，再剥出末尾薪资与行业标注。
+        // 不能按空白硬切：那样「互联网（行业 ）」会被切成职位「互联网（行业」、薪资「）」（实测多批出现）。
+        // 薪资/行业标注的写法与 scripts/export-fields.mjs 的 parseCardExpectLine 保持一致（页面里跑，无法共用代码）。
+        var dot = expectText.indexOf('\\u00b7');
+        if (dot > 0) posInfo.expectCity = expectText.slice(0, dot).trim();
+        var rest = (dot > 0 ? expectText.slice(dot + 1) : expectText).trim();
+        var salaryMatch = rest.match(/(\\d+(?:\\.\\d+)?\\s*[-~－—至]\\s*\\d+(?:\\.\\d+)?\\s*[Kk千万Ww]|\\d+\\s*[Kk千万Ww]|面议|薪资面议)\\s*$/);
+        if (salaryMatch) {
+          posInfo.expectSalary = salaryMatch[1];
+          rest = rest.slice(0, salaryMatch.index).trim();
         }
+        var industryMatch = rest.match(/[（(]\\s*行业\\s*([^）)]*)[）)]\\s*$/);
+        if (industryMatch) {
+          var industryName = industryMatch[1].trim();
+          if (industryName) posInfo.expectIndustry = industryName;
+          rest = rest.slice(0, industryMatch.index).trim();
+        }
+        if (rest) posInfo.expectPosition = rest;
       }
       if (Object.keys(posInfo).length > 0) result.positionInfo = posInfo;
     }

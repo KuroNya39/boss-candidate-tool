@@ -32,7 +32,9 @@ const RESUME_SECTION_HEADS = [
   '工作经历', '教育经历', '项目经历', '实习经历', '专业技能', '自我评价', '社团经历',
   '证书', '语言能力', '牛人分析器', '牛人最近7天沟通过的职位', '查看全部', '经历描述',
 ];
-const SALARY_LINE_RE = /^(?:\d+\s*[-~－—至]\s*\d+\s*[Kk千万Ww]|\d+\s*[Kk千万Ww]|面议|薪资面议)$/;
+// 薪资写法只在这一处定义：整值校验、卡片期望行取薪资都由它拼
+const SALARY_SRC = '\\d+(?:\\.\\d+)?\\s*[-~－—至]\\s*\\d+(?:\\.\\d+)?\\s*[Kk千万Ww]|\\d+\\s*[Kk千万Ww]|面议|薪资面议';
+const SALARY_LINE_RE = new RegExp(`^(?:${SALARY_SRC})$`);
 const PIPE_RE = /[|｜]/;
 const LEAD_COLONS_RE = /^[：:]+/;
 // 一次找出标题（OCR 的排版里标题常出现在行中间），不用逐行 includes 五遍
@@ -148,12 +150,52 @@ export function jobStatusOf(c) {
   return '';
 }
 
-// 顺序：卡片 DOM 里直接读到的结构化字段 → 简历正文的「期望」区块（两种排版已在
-// parseExpectSection 里归一）→ 简历正文里带标签的写法
+// 顺序：卡片 DOM 里直接读到的结构化字段 → 卡片原文的期望行 → 简历正文的「期望」区块
+// （两种排版已在 parseExpectSection 里归一）→ 简历正文里带标签的写法
 // （期望薪资在搜索页是 basicInfo.expectSalary，其余页面是 positionInfo.expectSalary，两个都认）
+//
+// 老版本沟通页解析按空白硬切「城市 · 期望职位 薪资」：「互联网（行业 ） 20-30K」会被切成
+// 职位「互联网（行业」、薪资「）」，带「·」的职位也会被截成第一段（「兼职·其他生产制造职位」→「兼职」）。
+// 卡片原文存在 rawVisibleText 里，重导历史批次时用整行解析校正这三类坏值。
+// 语法与提取端 extract-candidates-full.mjs 的卡片解析一致；那边跑在页面里，跨进程无法共用代码。
+const CARD_SALARY_TAIL_RE = new RegExp(`(${SALARY_SRC})[ \\t]*$`);
+const CARD_INDUSTRY_TAIL_RE = /[（(]\s*行业\s*([^）)]*)[）)]?\s*$/; // 右括号可选：旧值可能被截成「互联网（行业」
+const parseCardExpectLine = memoByCandidate((c) => {
+  const m = (c.rawVisibleText || '').match(/期望[：:]\s*([^\n]*)/);
+  if (!m) return null;
+  let rest = m[1].trim();
+  const out = {};
+  const dot = rest.indexOf('·');
+  if (dot <= 0) return null; // 只有沟通页是「城市 · 职位」写法，其它页面的卡片文案不按这套解析
+  out.expectCity = rest.slice(0, dot).trim();
+  rest = rest.slice(dot + 1).trim();
+  const salary = rest.match(CARD_SALARY_TAIL_RE);
+  if (salary) {
+    out.expectSalary = salary[1].replace(/\s+/g, '');
+    rest = rest.slice(0, salary.index).trim();
+  }
+  const industry = rest.match(CARD_INDUSTRY_TAIL_RE);
+  if (industry) {
+    if (industry[1].trim()) out.expectIndustry = industry[1].trim();
+    rest = rest.slice(0, industry.index).trim();
+  }
+  if (rest) out.expectPosition = rest;
+  return out;
+});
+
 function expectOf(c, key) {
-  const structured = c.positionInfo?.[key] || c.basicInfo?.[key];
+  const card = parseCardExpectLine(c);
+  let structured = String(c.positionInfo?.[key] || c.basicInfo?.[key] || '').trim();
+  if (structured) {
+    if (key === 'expectSalary' && !SALARY_LINE_RE.test(structured)) structured = '';
+    else if (key === 'expectPosition') {
+      structured = structured.replace(CARD_INDUSTRY_TAIL_RE, '').trim();
+      // 旧解析把带「·」的职位截短了：卡片整行能补全就用卡片
+      if (card?.expectPosition?.startsWith(structured + '·')) structured = card.expectPosition;
+    }
+  }
   if (structured) return structured;
+  if (card?.[key]) return card[key];
   const section = parseExpectSection(c);
   if (section && section[key]) return section[key];
   return findLabeled(textOf(c), EXPECT_LABEL_RES[key]);

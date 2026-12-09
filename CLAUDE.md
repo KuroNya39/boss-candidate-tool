@@ -133,7 +133,7 @@ config/scoring-prompt-chat.md       ← 评分提示词（沟通页）
   （BOSS 页在独立窗口）无论盖不盖都正常。README「运行中的注意事项」第 1 条即此引导。
 - **模拟复制开关（v1.4.4）**：`canvas-copy.mjs` 模块级 `enableCopyFlag`（默认 true，
   `parseArgs --enable-copy 0` 关闭），在两个复制入口开头守卫，关掉即 return null → 调用点自动降级走截图 OCR。
-  renderer 复选框 → main 拼 `--enable-copy 1/0`。界面默认不勾选（电脑闲置才建议开，开启才借用系统剪贴板）。
+  renderer 复选框 → main 拼 `--enable-copy 1/0`。界面默认勾选（开启才借用系统剪贴板，取消勾选即降级走截图 OCR）。
 
 ### 评分与算分
 
