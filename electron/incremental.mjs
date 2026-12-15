@@ -29,6 +29,9 @@ const FLUSH_TIMEOUT = 60000;       // 尾巴里最早那位等满 60s 才整条�
 //   - indexDir: 候选人查询索引目录（CONFIG_DIR）；收尾时只把本次真正评过的人记进去
 async function runIncrementalScoring(ctx) {
   const { outputDir, source } = ctx;
+  // 消息页勾了「指定目标岗位」时非空：整批统一按这个岗位的 JD 出题与分组
+  const jobForJd = ctx.jobForJd || '';
+  const forceFileJd = Boolean(jobForJd); // 同一事实只推一次，builder 与收尾补评共用
   const progressPath = resolve(outputDir, '.extract-progress.json');
   const finalPath = resolve(outputDir, 'zhipin-candidates.json');
   setTailFlushRequested(false); // 本轮评分开始先清零：上次暂停残留的置位不该影响本轮（在下方循环里消费）
@@ -133,7 +136,7 @@ async function runIncrementalScoring(ctx) {
     sendStep2Progress(x, y, msg);
   }
 
-  // —— 某岗位当前所有已提取候选人（沟通页 JD 兜底用） ——
+  // —— 某岗位当前所有已提取候选人（消息页 JD 兜底用） ——
   function seenForJob(job) {
     const list = [];
     for (const [, c] of seenRefs) {
@@ -148,10 +151,11 @@ async function runIncrementalScoring(ctx) {
   // 评分时若换过岗位（旧名查不到 JD，用户当场重新指认），整批都按新岗位出题：名字用 override，
   // 池子仍按数据里记的名字取（那是候选人自己身上的岗位，本就是同一批人）
   function builderFor(job) {
-    const name = ctx.jobNameOverride || job;
+    // 指定了目标岗位：名字、JD 都按它来，不按候选人自己投的岗位
+    const name = ctx.jobNameOverride || jobForJd || job;
     let b = promptBuilders.get(name);
     if (!b) {
-      b = createPositionPromptBuilder(name, source, () => seenForJob(job));
+      b = createPositionPromptBuilder(name, source, () => seenForJob(job), forceFileJd);
       promptBuilders.set(name, b);
     }
     return b;
@@ -180,7 +184,8 @@ async function runIncrementalScoring(ctx) {
     for (const [key, c] of seenRefs) {
       if (scoredRefs.has(key) || dispatchingRefs.has(key)) continue;
       if (!c.resumeText) continue;
-      const job = c.positionInfo?.appliedJob || '未知岗位';
+      // 指定了目标岗位：不管候选人投的是什么岗位，都归到这一组（同一套 JD、同一份进度）
+      const job = jobForJd || c.positionInfo?.appliedJob || '未知岗位';
       if (!pendingByJob[job]) pendingByJob[job] = [];
       pendingByJob[job].push({ key, c });   // 带上 key：派发时不必再算一次
     }
@@ -269,11 +274,14 @@ async function runIncrementalScoring(ctx) {
     const unscored = candidates.filter(c => typeof c.jobRelevanceScore !== 'number');
     if (unscored.length > 0) await ensureJdOnce();
 
-    // 评分时换了岗位（旧名查不到 JD，用户当场重新指认）：把这批人的岗位名统一改成实际用的那份
-    // JD 的名字。必须在补评出题之前改——补评按岗位名分组取 JD；改完后结果页/Excel/索引口径一致
-    if (ctx.jobNameOverride) {
+    // 岗位名统一成实际评分用的那个：
+    //   - 评分时换了岗位（旧名查不到 JD，用户当场重新指认）→ jobNameOverride
+    //   - 消息页指定了目标岗位 → jobForJd（候选人自己投的岗位可能五花八门，结果页/Excel/索引统一显示目标岗位）
+    // 必须在补评出题之前改——补评按岗位名分组取 JD；改完后各处口径一致
+    const finalJob = ctx.jobNameOverride || jobForJd;
+    if (finalJob) {
       for (const c of candidates) {
-        c.positionInfo = { ...(c.positionInfo || {}), appliedJob: ctx.jobNameOverride };
+        c.positionInfo = { ...(c.positionInfo || {}), appliedJob: finalJob };
       }
     }
 
@@ -296,7 +304,11 @@ async function runIncrementalScoring(ctx) {
 
     if (unscored.length > 0) {
       termLog(`[AI评分] 收尾补评 ${unscored.length} 人`);
-      await scoreCandidateList(unscored, extractSource, { signal, onBatchDone: reportFinalProgress });
+      await scoreCandidateList(unscored, extractSource, {
+        signal,
+        onBatchDone: reportFinalProgress,
+        forceFileJd,
+      });
     }
     if (cancelled) return;
 

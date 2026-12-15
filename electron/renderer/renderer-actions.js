@@ -16,9 +16,8 @@ async function startPipeline(opts) {
 
 // 开始
 btnStart.addEventListener('click', async () => {
-  const extractAll = extractAllCheck.checked;
-  const count = extractAll ? 0 : parseInt(countInput.value, 10);
-  if (!extractAll && (!count || count < 1)) {
+  const count = parseInt(countInput.value, 10);
+  if (!count || count < 1) {
     countInput.focus();
     return;
   }
@@ -69,9 +68,9 @@ btnStart.addEventListener('click', async () => {
   }
 
   // 目标岗位检查放在 Chrome 连接确认之后：先弹连接问题，连接正常再查岗位。
-  // 推荐牛人页 / 搜索页必须先选岗位，AI 才知道按什么岗位要求评分。
-  const sourceNeedsJob = selectedSource === 'recommend-attach' || selectedSource === 'search';
-  if (sourceNeedsJob && !selectedJob) {
+  // 推荐牛人页 / 搜索页必须先选岗位；消息页在勾选「指定目标岗位」时同样必选。
+  const { useJobJd, needsJob } = runJobPlan();
+  if (needsJob && !selectedJob) {
     // 点「去选择岗位」后由 swapTo 直接把「目标岗位」弹窗互切出来（与弹窗内「编辑」按钮那一跳同一套过渡），
     // 不再是「本弹窗消失 → 目标弹窗的遮罩从透明淡入」——中间那一帧空遮罩就是用户看到的「闪一下」。
     // 两条路径（点确定 / 点取消）这里都是回初始态等用户自己操作，不需要确认结果
@@ -86,7 +85,7 @@ btnStart.addEventListener('click', async () => {
   }
   // 岗位描述是软件里的文件：没填（或只有几行字）就别开始——空 JD 会让模型自己编一份岗位描述。
   // 评分发第一个请求前还有一道同样的检查（那时岗位可能已经被改名了），这里拦在提取之前，省得白跑一趟
-  if (sourceNeedsJob) {
+  if (needsJob) {
     let jd = null;
     try { jd = await window.electronAPI.checkJobDescription(selectedJob); } catch {}
     if (jd && jd.state !== 'ok') {
@@ -106,7 +105,10 @@ btnStart.addEventListener('click', async () => {
   showState('state-running');
   autoGreetEnabled = autoGreetCheck.checked;
   const greetLevel2 = parseInt(autoGreetLevel.value, 10);
-  await startPipeline({ count, extractAll, source: selectedSource, job: selectedJob, autoGreet: autoGreetEnabled, greetLevel: greetLevel2, enableCopy: enableCopyCheck.checked });
+  // 消息页不勾「指定目标岗位」时，job 传空：整批按候选人各自投递的岗位评分，
+  // 也避免把上次在推荐/搜索页选的岗位误写进这一批的 meta
+  const jobForRun = needsJob ? selectedJob : '';
+  await startPipeline({ count, source: selectedSource, job: jobForRun, useJobJd, autoGreet: autoGreetEnabled, greetLevel: greetLevel2, enableCopy: enableCopyCheck.checked });
 });
 
 // 三个阶段取消后留下的东西不一样，弹窗与 toast 各说各的：
@@ -206,9 +208,8 @@ btnErrorBack.addEventListener('click', () => {
 
 // 重试（错误状态）
 btnRetry.addEventListener('click', async () => {
-  const extractAll = extractAllCheck.checked;
-  const count = extractAll ? 0 : parseInt(countInput.value, 10);
-  if (!extractAll && (!count || count < 1)) {
+  const count = parseInt(countInput.value, 10);
+  if (!count || count < 1) {
     showState('state-initial');
     return;
   }
@@ -217,11 +218,14 @@ btnRetry.addEventListener('click', async () => {
   const activeToggle = document.querySelector('.toggle-btn.active');
   selectedSource = activeToggle ? activeToggle.dataset.source : 'chat';
 
+  const { useJobJd, needsJob } = runJobPlan();
+  const jobForRun = needsJob ? selectedJob : '';
+
   resetSteps();
   showState('state-running');
   // retry：让主进程按输出目录里已有的数据决定从哪一步接着跑（步骤 2 失败 → 只重评分，
   // 步骤 3 失败 → 只重新导出），不再从步骤 1 重新提取
-  await startPipeline({ count, extractAll, source: selectedSource, job: selectedJob, enableCopy: enableCopyCheck.checked, retry: true });
+  await startPipeline({ count, source: selectedSource, job: jobForRun, useJobJd, enableCopy: enableCopyCheck.checked, retry: true });
 });
 
 // 打开目录（目录被删 / 资源管理器打不开时给提示，别让点了像没点）

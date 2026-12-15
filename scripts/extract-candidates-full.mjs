@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
- * extract-candidates-full.mjs - BOSS直聘沟通页候选人全量提取（基础信息 + 在线简历）
+ * extract-candidates-full.mjs - BOSS直聘消息页候选人全量提取（基础信息 + 在线简历）
  *
- * 从沟通页（/web/chat）提取候选人：
+ * 从消息页（/web/chat/index）提取候选人：
  *   1. 扫描候选人列表获取 geekId（稳定标识）
  *   2. 逐个点击候选人卡片提取基础信息
  *   3. 打开在线简历弹窗，截图 + OCR 提取简历文本
@@ -40,21 +40,31 @@ import {
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const startTime = new Date().toLocaleString('sv-SE', { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }).replace(' ', 'T') + new Date().toISOString().slice(19, 23);
 
-// ===== 查找用户已打开的沟通页 tab =====
+// ===== 查找用户已打开的消息页 tab =====
+// BOSS 的消息页是 /web/chat/index；只认它（以及旧的裸地址 /web/chat）。
+// 不能像以前那样「只要带 /web/chat 就算」——搜索页是 /web/chat/search，
+// 两个标签页都开着时会附着到搜索页上，抓出一批牛头不对马嘴的候选人。
+function isChatPageUrl(rawUrl) {
+  try {
+    const path = new URL(rawUrl).pathname.replace(/\/+$/, '');
+    return path === '/web/chat' || path === '/web/chat/index';
+  } catch {
+    return false;
+  }
+}
+
 async function findChatTab() {
   const targets = await proxyGet('/targets');
   const list = Array.isArray(targets) ? targets : targets.targets || [];
-  const tab = list.find(t =>
-    t.url && t.url.includes('/web/chat') && !t.url.includes('/web/chat/recommend')
-  );
+  const tab = list.find(t => t.url && isChatPageUrl(t.url));
   if (!tab || !tab.targetId) {
     throw new Error(
-      '未找到已打开的沟通页。\n' +
-      '请先在 Chrome 中打开 BOSS直聘沟通页 https://www.zhipin.com/web/chat\n' +
+      '未找到已打开的消息页。\n' +
+      '请先在 Chrome 中打开 BOSS直聘消息页 https://www.zhipin.com/web/chat/index\n' +
       '然后重试。'
     );
   }
-  console.log(`已附着到用户打开的沟通页：${tab.url}`);
+  console.log(`已附着到用户打开的消息页：${tab.url}`);
   return tab.targetId;
 }
 
@@ -486,7 +496,7 @@ async function tryClickCandidate(targetId, clickExpr) {
 }
 
 // 逐屏滚动找人的步数上限，只作死循环保险。别写成「20 步」这种小数字：
-// 沟通页列表是虚拟滚动，一屏只渲染 7~8 个人，20 步≈130~150 人，超过这个数的人永远找不到
+// 消息页列表是虚拟滚动，一屏只渲染 7~8 个人，20 步≈130~150 人，超过这个数的人永远找不到
 // （实测：147 人的批次，后 11 人全部「无法定位候选人」）。
 const MAX_SCROLL_STEPS = 2000;
 
@@ -802,9 +812,9 @@ async function ensureOnChatList(targetId) {
     try {
       const infoRaw = await proxyGet(`/info?target=${targetId}`);
       const currentUrl = infoRaw?.url || '';
-      const chatUrl = currentUrl.includes('/web/chat')
-        ? currentUrl.replace(/\/web\/chat\/.*$/, '/web/chat')
-        : 'https://www.zhipin.com/web/chat';
+      const chatUrl = isChatPageUrl(currentUrl)
+        ? currentUrl.replace(/\/web\/chat(?:[/?#].*)?$/, '/web/chat/index')
+        : 'https://www.zhipin.com/web/chat/index';
       console.log(`[页面状态] SPA 导航到：${chatUrl}`);
       await cdpEval(targetId, `location.href = '${chatUrl}'`);
       await sleep(5000);
@@ -990,7 +1000,7 @@ installStdinControls(doCleanup);
 
 /**
  * 提取单个候选人的基础信息、岗位描述、在线简历
- * @param {object} ctx - 共享上下文 { worker, outputPath, tempDir, jobDescCache, processedGeekIds, candidates, prevOcrRef, targetId }
+ * @param {object} ctx - 共享上下文 { worker, outputPath, tempDir, jobDescCache, processedGeekIds, candidates, prevOcrRef, targetId, skipJobDesc }
  */
 async function extractSingleCandidate(targetId, geekId, listName, globalIndex, totalCount, ctx) {
   const { worker, outputPath, tempDir, jobDescCache, prevOcrRef } = ctx;
@@ -1028,24 +1038,27 @@ async function extractSingleCandidate(targetId, geekId, listName, globalIndex, t
       }
     }
 
-    // 2.5 提取岗位描述
+    // 2.5 提取岗位描述（勾了「指定目标岗位」时跳过：评分读软件内的 JD，页面这份用不上）
     const appliedJob = candidateData.positionInfo?.appliedJob || '';
-    if (appliedJob && jobDescCache.has(appliedJob)) {
-      candidateData.jobDescription = jobDescCache.get(appliedJob);
-      console.log(`  ✓ 岗位描述（缓存）：${appliedJob}`);
-    } else if (appliedJob) {
-      console.log('  → 提取岗位描述…');
-      try {
-        const jd = await extractJobDescription(targetId);
-        if (jd) {
-          candidateData.jobDescription = jd;
-          jobDescCache.set(appliedJob, jd);
-          console.log(`  ✓ 岗位描述：${jd.jobName || appliedJob}`);
-        } else {
-          console.log(' 未找到岗位描述弹窗');
+    if (!ctx.skipJobDesc && appliedJob) {
+      const cached = jobDescCache.get(appliedJob);
+      if (cached) {
+        candidateData.jobDescription = cached;
+        console.log(`  ✓ 岗位描述（缓存）：${appliedJob}`);
+      } else {
+        console.log('  → 提取岗位描述…');
+        try {
+          const jd = await extractJobDescription(targetId);
+          if (jd) {
+            candidateData.jobDescription = jd;
+            jobDescCache.set(appliedJob, jd);
+            console.log(`  ✓ 岗位描述：${jd.jobName || appliedJob}`);
+          } else {
+            console.log(' 未找到岗位描述弹窗');
+          }
+        } catch (e) {
+          console.warn(` 岗位描述提取失败：${e.message}`);
         }
-      } catch (e) {
-        console.warn(` 岗位描述提取失败：${e.message}`);
       }
     }
 
@@ -1158,7 +1171,7 @@ async function main() {
   archiveOldOutput(outputDir, opts.resume);
 
   const modeLabel = opts.extractAll ? '全部' : `前 ${opts.count} 人`;
-  console.log(`\n========== BOSS直聘候选人全量提取（沟通页） ==========`);
+  console.log(`\n========== BOSS直聘候选人全量提取（消息页） ==========`);
   console.log(`提取模式：${modeLabel}`);
   if (opts.resume) console.log('恢复模式：从上次进度继续');
   console.log(`输出文件：${outputPath}\n`);
@@ -1167,10 +1180,10 @@ async function main() {
   const tempDir = resolve(dirname(outputPath), '.temp-screenshots');
   mkdirSync(tempDir, { recursive: true });
 
-  // ===== 查找用户已打开的沟通页 tab =====
-  console.log('查找已打开的 BOSS直聘沟通页…');
+  // ===== 查找用户已打开的消息页 tab =====
+  console.log('查找已打开的 BOSS直聘消息页…');
   const targetId = await findChatTab();
-  console.log(`已附着到用户打开的沟通页：${targetId}\n`);
+  console.log(`已附着到用户打开的消息页：${targetId}\n`);
 
   // 按实际窗口尺寸设置视口（DPR=2 提升 OCR 清晰度），避免布局塌缩、网页变形
   await prepareTab(targetId);
@@ -1196,7 +1209,7 @@ async function main() {
     const listCount = await waitForCandidateList(targetId, 15000);
     console.log(`页面已加载，候选人列表：${listCount} 项\n`);
 
-    // 不做「未读」自动筛选：按用户当前在沟通页看到的会话列表直接提取
+    // 不做「未读」自动筛选：按用户当前在消息页看到的会话列表直接提取
     if (opts.extractAll) {
       console.log('扫描全部候选人 geekId…');
       candidateList = await scanAllCandidateGeekIds(targetId, {
@@ -1271,14 +1284,15 @@ async function main() {
   console.log('OCR 引擎就绪\n');
 
   // 准备提取
-  console.log('使用已打开的沟通页进行提取…\n');
+  console.log('使用已打开的消息页进行提取…\n');
 
   const toProcess = candidateList.filter(c => !processedGeekIds.has(c.geekId));
   const totalCount = candidateList.length;
   const alreadyDone = processedGeekIds.size;
   const jobDescCache = new Map();
   const prevOcrRef = { current: Promise.resolve() };
-  const ctx = { worker, outputPath, tempDir, jobDescCache, processedGeekIds, candidates, prevOcrRef, targetId };
+  // skipJobDesc：勾了「指定目标岗位」时为 true——评分读软件内的 JD，提取时不必再点开在线岗位 JD
+  const ctx = { worker, outputPath, tempDir, jobDescCache, processedGeekIds, candidates, prevOcrRef, targetId, skipJobDesc: opts.jobJd };
 
   console.log(`待提取：${toProcess.length} 人（已完成 ${alreadyDone}，总计 ${totalCount}）\n`);
 

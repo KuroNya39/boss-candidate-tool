@@ -6,7 +6,7 @@
 // 用 JSONL（一行一条 JSON）而不是一个大数组：每批只追加、不必整文件重写；查询时也能
 // 逐行流式扫，索引涨到几十 MB 时不用把整个文件读进内存。
 //
-// 不存简历全文（几百 KB/人，会把索引撑到几百 MB），也不存 geekId —— 沟通 / 推荐 / 搜索
+// 不存简历全文（几百 KB/人，会把索引撑到几百 MB），也不存 geekId —— 消息 / 推荐 / 搜索
 // 三个页面的候选人 ID 不是同一套编号，跨页面认不出同一个人，故按姓名归并。
 import { resolve } from 'node:path';
 import { existsSync, statSync, appendFileSync, createReadStream, mkdirSync, rmSync } from 'node:fs';

@@ -360,22 +360,31 @@ function selectSource(source, btn) {
   const isAttach = source === 'recommend-attach';
   const isSearch = source === 'search';
   const isChat = source === 'chat';
-  const showJobSelector = isAttach || isSearch;
-  jobSelectSection.style.display = showJobSelector ? 'flex' : 'none';
-  runGridMain.classList.toggle('has-job', showJobSelector);
-  extractAllSection.style.display = isChat ? '' : 'none';
-  if (!isChat && extractAllCheck.checked) {
-    extractAllCheck.checked = false;
-    countInput.disabled = false;
-  }
+  // 岗位选择框的显隐：推荐/搜索页恒显示，消息页看「指定目标岗位」是否勾选
+  syncJobSelectorVisibility(source);
+  jobJdSection.style.display = isChat ? '' : 'none';
   if (isAttach) updateJobDisplay();
-  // 自动打招呼只用于推荐牛人页，不用于沟通页和搜索页（搜索页打招呼需畅聊卡）。
+  // 自动打招呼只用于推荐牛人页，不用于消息页和搜索页（搜索页打招呼需畅聊卡）。
   // 切走只藏整块、不动勾选：勾选是用户偏好，切走再切回应原样保留（不再置 false——
   // 程序置 false 不触发 change 事件、等级下拉没跟着收，回来就是「没勾但下拉还在」的错位）
   autoGreetSection.style.display = isChat || isSearch ? 'none' : '';
-  syncCountArrows(); // 上方可能已把 countInput 重新启用，步进箭头跟着启用
   if (btn) slideSourcePill(btn); // 指示条滑到新选中的档
 }
+
+// 岗位选择框显隐的唯一实现（切来源、勾/取消「指定目标岗位」都走它）：
+// 「目标岗位」那一格是否占位由 runGridMain 的 has-job 决定，故两行要一起改
+function syncJobSelectorVisibility(src = selectedSource) {
+  const show = runJobPlan(src).needsJob;
+  jobSelectSection.style.display = show ? 'flex' : 'none';
+  runGridMain.classList.toggle('has-job', show);
+}
+
+// 消息页的「指定目标岗位」开关：只切换岗位选择框的显隐，不动已选岗位
+// （取消勾选后仍记得上次选的岗位，重新勾上即可继续用）
+jobJdCheck.addEventListener('change', () => {
+  if (selectedSource !== 'chat') return;
+  syncJobSelectorVisibility();
+});
 
 // 拖动收尾时浏览器会补发一次 click（指到起手那一格），用它吞掉。
 // 消费点在下面组上的 click 处理里 —— 唯一入口，标记不会漏消费
@@ -746,28 +755,15 @@ autoGreetCheck.addEventListener('change', () => {
   autoGreetControls.style.display = autoGreetCheck.checked ? '' : 'none';
 });
 
-// 提取全部 切换时禁用/启用数量输入
-extractAllCheck.addEventListener('change', () => {
-  countInput.disabled = extractAllCheck.checked;
-  if (extractAllCheck.checked) countInput.value = '';
-  syncCountArrows();
-});
-
 // 步进箭头：单击 +1 / −1（原生 spin 已在 config.css 隐藏，改由右侧两枚 sprite 图标调节）。
-// 范围 1–999；手动步进即表示要按数量提取，若还勾着「提取全部」会一并取消勾选
+// 范围 1–999
 countInc.addEventListener('click', () => stepCount(1));
 countDec.addEventListener('click', () => stepCount(-1));
 function stepCount(delta) {
-  if (countInput.disabled) return;
   const cur = parseInt(countInput.value, 10);
   const base = Number.isFinite(cur) ? cur : 0;
   const next = Math.min(999, Math.max(1, base + delta));
   countInput.value = String(next);
-  if (extractAllCheck.checked) {
-    extractAllCheck.checked = false;
-    countInput.disabled = false;
-  }
-  syncCountArrows();
 }
 
 // 手动输入上限：HTML 的 max=999 只拦原生微调、不拦直接输入，这里在输入时即时收住——
@@ -779,17 +775,4 @@ countInput.addEventListener('input', () => {
   const clamped = Math.min(999, Math.max(1, v));
   if (clamped !== v) countInput.value = String(clamped);
 });
-
-// 输入框被禁用（勾了「提取全部」/ 来源不支持数量）时，步进箭头与组合框整体一起禁用
-function syncCountArrows() {
-  const disabled = countInput.disabled;
-  if (countInc) countInc.disabled = disabled;
-  if (countDec) countDec.disabled = disabled;
-  const field = countInput.closest('.count-field');
-  if (field) field.classList.toggle('count-field--disabled', disabled);
-}
-
-// 初始状态：默认提取全部，数量输入禁用
-countInput.disabled = true;
-syncCountArrows();
 

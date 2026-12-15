@@ -253,18 +253,21 @@ export function restoreScorableCandidates(srcDir, destPath) {
   return { source: data.source, count: data.candidates.length };
 }
 
-// 该提取来源的岗位描述是否来自软件内的 JD 文件（推荐页 / 搜索页）。
-// 沟通页的 JD 从 BOSS 页面读，走另一份提示词模板。流水线（要不要做 JD 检查）与本模块
-// （用哪份模板）共用这一个判据，添新来源时只改这一处。
-export function sourceUsesFileJd(extractSource) {
-  return extractSource !== 'chat';
+// 本轮的岗位描述到底走哪条路：推荐页 / 搜索页本来就按软件内的 JD 文件评分；
+// 消息页默认从 BOSS 页面读、走另一份模板，勾了「指定目标岗位」（jobJd）时才改用文件 JD。
+// 流水线（要不要做 JD 检查）与提示词模板选型都调这一个，添新来源时只改这一处——
+// 别在调用点再拼一遍 `source !== 'chat' || jobJd`，两处一漂移就会出现
+// 「一边核对了 JD、另一边仍走 chat 模板」。
+export function usesFileJd(extractSource, jobJd = false) {
+  return Boolean(jobJd) || extractSource !== 'chat';
 }
 
 // 构建某岗位的批量评分 prompt 生成器（含模板/JD 文件加载）。
-// getPoolCandidates: 返回该岗位当前所有已提取候选人（供沟通页无 JD 文件时从简历岗位描述兜底）。
+// getPoolCandidates: 返回该岗位当前所有已提取候选人（供消息页无 JD 文件时从简历岗位描述兜底）。
+// forceFileJd: 消息页勾了「指定目标岗位」时为 true——即使来源是 chat，也按软件内的 JD 文件出题。
 // 返回 { build }：build(cands) 生成该岗位一批人的评分 prompt。
-export function createPositionPromptBuilder(positionName, extractSource, getPoolCandidates) {
-  const useWithJd = sourceUsesFileJd(extractSource);
+export function createPositionPromptBuilder(positionName, extractSource, getPoolCandidates, forceFileJd = false) {
+  const useWithJd = usesFileJd(extractSource, forceFileJd);
   const templateName = useWithJd ? 'scoring-prompt-with-jd.md' : 'scoring-prompt-chat.md';
   const templatePath = resolve(UNPACKED_ROOT, 'config', templateName);
   let template;
@@ -311,7 +314,7 @@ export function createPositionPromptBuilder(positionName, extractSource, getPool
     } else {
       let jd = jdContent;
       if (!jd && typeof getPoolCandidates === 'function') {
-        // 沟通页无 JD 文件时：从已提取候选人里取岗位描述作为 JD 文本
+        // 消息页无 JD 文件时：从已提取候选人里取岗位描述作为 JD 文本
         for (const c of getPoolCandidates()) {
           if (c.jobDescription?.description) {
             jd = `${c.jobDescription.jobName || ''} ${c.jobDescription.salary || ''}\n\n${c.jobDescription.description}`.trim();
@@ -526,7 +529,7 @@ async function runBatchWindow(batches, run) {
 
 // 全量评分一组候选人（按岗位分组、3 人一批、并发窗口），原地写入分数。
 // 用于「跳过提取直接评分」与收尾补评。
-export async function scoreCandidateList(candidates, extractSource, { signal, onBatchDone } = {}) {
+export async function scoreCandidateList(candidates, extractSource, { signal, onBatchDone, forceFileJd = false } = {}) {
   const groups = {};
   for (const c of candidates) {
     const job = c.positionInfo?.appliedJob || '未知岗位';
@@ -551,7 +554,7 @@ export async function scoreCandidateList(candidates, extractSource, { signal, on
 
     if (withResume.length === 0) continue;
 
-    const { build: buildBatchPrompt } = createPositionPromptBuilder(positionName, extractSource, () => withResume);
+    const { build: buildBatchPrompt } = createPositionPromptBuilder(positionName, extractSource, () => withResume, forceFileJd);
     const batches = [];
     for (let i = 0; i < withResume.length; i += BATCH_SIZE) {
       batches.push(withResume.slice(i, i + BATCH_SIZE));

@@ -30,7 +30,7 @@ function setupListeners() {
       // 完成页结果可视化：统计条 + 档位分布 + 候选人列表
       loadScoringResults();
 
-      // 检查评分数据，显示批量打招呼（只有推荐牛人页支持；沟通页/搜索页不做）
+      // 检查评分数据，显示批量打招呼（只有推荐牛人页支持；消息页/搜索页不做）
       resetGreetUI();
       if (selectedSource !== 'chat' && selectedSource !== 'search') {
         try {

@@ -41,7 +41,7 @@ const CHAT_PAGE_URL = 'https://www.zhipin.com/web/chat/index';
 const PAGE_NOT_OPEN_HINTS = [
   ['推荐牛人页', '推荐牛人'],
   ['搜索页', '搜索'],
-  ['沟通页', '沟通'],
+  ['消息页', '消息'],
 ];
 
 // 把「页面没开」的报错翻成一句操作提示。三个来源统一同一句式；
@@ -70,7 +70,7 @@ function openUrlInChrome(url) {
 function getSourcePageUrl(source) {
   if (source === 'search') return SEARCH_PAGE_URL;
   if (source === 'recommend' || source === 'recommend-attach') return RECOMMEND_PAGE_URL;
-  return CHAT_PAGE_URL; // 沟通页
+  return CHAT_PAGE_URL; // 消息页
 }
 
 // CDP 代理版本号（需与 scripts/cdp-proxy.mjs 的 PROXY_VERSION 同步）。

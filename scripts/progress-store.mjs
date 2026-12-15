@@ -9,7 +9,7 @@ import { sleep } from './cdp-base.mjs';
 // 改这里就够，别再去主进程里改一个对不上的数字
 export const CLEANUP_OCR_GRACE_MS = 20000;
 
-// 本子进程当前跑的来源（推荐/搜索/沟通）。由 parseArgs 从 --source 读入；
+// 本子进程当前跑的来源（推荐/搜索/消息）。由 parseArgs 从 --source 读入；
 // 供 saveScanCache / saveProgress 写进数据文件，作为批次的「真实来源」存档——
 // 即使 .run-meta.json 丢失/被覆盖，历史记录与「继续提取」仍能据此还原正确页面。
 let currentRunSource = null;
@@ -31,7 +31,7 @@ export function saveScanCache(candidateList, outputPath, source) {
   writeFileSync(cachePath, JSON.stringify({
     scannedAt: new Date().toISOString(),
     totalCandidates: candidateList.length,
-    source: source || currentRunSource || undefined, // 记录这批页面真实来源，meta 丢失/被覆盖后仍能从数据本身还原（推荐/搜索/沟通）
+    source: source || currentRunSource || undefined, // 记录这批页面真实来源，meta 丢失/被覆盖后仍能从数据本身还原（推荐/搜索/消息）
     candidates: candidateList,
   }, null, 2), 'utf8');
   console.log(`扫描缓存已保存：${cachePath} （${candidateList.length} 人）`);
@@ -53,7 +53,7 @@ export function saveProgress(processedGeekIds, candidates, outputPath, source) {
   const progressPath = getProgressPath(outputPath);
   writeFileSync(progressPath, JSON.stringify({
     updatedAt: new Date().toISOString(),
-    source: source || currentRunSource || undefined, // 记录这批页面真实来源，meta 丢失/被覆盖后仍能从数据本身还原（推荐/搜索/沟通）
+    source: source || currentRunSource || undefined, // 记录这批页面真实来源，meta 丢失/被覆盖后仍能从数据本身还原（推荐/搜索/消息）
     processedCount: processedGeekIds.size,
     processedGeekIds: [...processedGeekIds],
     candidates,
@@ -61,7 +61,7 @@ export function saveProgress(processedGeekIds, candidates, outputPath, source) {
 }
 
 // 取消/跳过时把进度落盘，并收尾「当前这位候选人」还没跑完的后台 OCR（三个提取脚本共用）。
-// 参数：processedIds 已完成 id 的 Set；idOf(candidate) 取它在 Set 里的键（沟通页 geekId，
+// 参数：processedIds 已完成 id 的 Set；idOf(candidate) 取它在 Set 里的键（消息页 geekId，
 // 搜索页 expectId || geekId）；其余是脚本里的本地变量。
 // v1.3.28：先落盘，别等 OCR 全部收尾——原来等完会被主进程的强杀超时抢先，最近几人白干。
 // v1.16.0：等 OCR 的上限 3s → 20s。截图模式下当前这位的 OCR 正在后台跑（与下一位点击重叠），
@@ -179,7 +179,7 @@ export function archiveOldOutput(outputDir, isResume) {
   // 主进程已在启动子进程前把旧输出目录归档过了（pipeline 里做完归档才写本轮的 .run-meta.json）。
   // 子进程若再归档一次，会把主进程刚写好的本轮 meta 一起卷进归档目录：文件按分钟命名，
   // 两次归档同名合并，于是「上一批的数据」配上「这一批的来源/岗位」——历史记录里就会出现
-  // 沟通页批次被标成推荐牛人页这类错标。故主进程下发的运行里子进程不再归档。
+  // 消息页批次被标成推荐牛人页这类错标。故主进程下发的运行里子进程不再归档。
   if (process.env.BOSS_OUTPUT_PREARCHIVED === '1') return;
   if (!existsSync(outputDir)) return;
   let entries;

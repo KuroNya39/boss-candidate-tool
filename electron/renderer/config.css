@@ -367,8 +367,7 @@ body.is-dragging-source * {
   gap: var(--space-2);
   /* 本列右端留一档呼吸（用户反馈：「人」与卡片内容右缘齐平顶死，像溢出去了，要左移一档）。
      与历史记录行「X 人」的修法同源（那里的 `margin-right: var(--space-1)`），差别是这 4px
-     写在**容器**上而不是末项上 —— 本列末项随模式变（沟通页是「提取全部」勾选框，其余模式是「人」），
-     挂在末项上就只有一半状态生效。
+     写在**容器**上而不是末项上，末项始终是「人」也不会失效。
      为什么整行别的都不动：`run-grid` 第二列是 `auto`（按内容撑），容器多 4px 内距 → 该列宽 4px、
      第一列（目标岗位）作为 `1fr` 就自动少 4px，两者相加不变，故行的右缘与 `column-gap` 16px 一个像素不动。
      于是「人」连同数字框整体左移 4px，而数字框 ↔「人」那 8px 间距不变（内距在内容之外）。 */
@@ -452,27 +451,9 @@ body.is-dragging-source * {
 }
 .count-arrow:hover { color: var(--icon-hover); }
 .count-arrow:active { color: var(--icon-active); }
-.count-arrow:disabled {
-  background: transparent;
-  color: var(--icon-disabled);
-  cursor: not-allowed;
-}
-/* 整体禁用态（勾「提取全部」）：输入框变灰，箭头不再出现 */
-.count-field--disabled .count-arrows {
-  opacity: 0;
-  pointer-events: none;
-}
 .count-unit {
   font-size: var(--text-md);
   color: var(--text-secondary);
-}
-/* 「人」与「提取全部」之间的额外留白挂在后者的左外边距上，不挂在「人」的右外边距上：
-   后者在推荐牛人页是 display:none，此时「人」就是数量列的最后一格，
-   它若自带 8px 右外边距，这一列会离卡片右边界短 8px，与上下的来源分段条、主按钮对不齐
-   （实测 592 vs 600）。挪到复选框那侧后：隐藏时右边缘对齐 600，
-   显示时「人」→勾选框仍是 8(gap)+8 = 16px，排布不变 */
-#extract-all-section {
-  margin-left: var(--space-2);
 }
 .checkbox-label {
   display: inline-flex;

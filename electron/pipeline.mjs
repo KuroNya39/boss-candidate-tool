@@ -1,13 +1,13 @@
 // electron/pipeline.mjs — 主流程编排：归档→提取×评分并行→导出，含最近归档扫描与自愈补写 meta。
 import { resolve } from 'node:path';
-import { existsSync, readFileSync, writeFileSync, mkdirSync, copyFileSync } from 'node:fs';
+import { existsSync, readFileSync, mkdirSync, copyFileSync } from 'node:fs';
 import { powerSaveBlocker } from 'electron';
 import { archiveOldOutput, cleanupCacheFiles, hasBatchData } from '../scripts/progress-store.mjs';
 import { termLog } from './util.mjs';
 import { OUTPUT_DIR, apiConfig, cancelled, setCancelled, skipRecovered, setSkipRecovered, skipToScoring, setSkipToScoring, setExportMailResult, exportMailResult, actualExportPath, setRunActive, currentProcess, sendStdinSignal } from './state.mjs';
 import { sendProgress, sendDone, sendError, requestJdDecision } from './window.mjs';
 import { readRunMeta, writeRunMeta, resolveBatchSource, listArchiveDirs } from './archive.mjs';
-import { hasScorableCandidates, restoreScorableCandidates, nonEmptyCandidates, sourceUsesFileJd } from './scoring.mjs';
+import { hasScorableCandidates, restoreScorableCandidates, nonEmptyCandidates, usesFileJd } from './scoring.mjs';
 import { runIncrementalScoring, cleanupTempFiles } from './incremental.mjs';
 import { CONFIG_DIR, inspectJobDescription } from './config.mjs';
 import { runScript, parseExtractProgress, parseExportProgress } from './runner.mjs';
@@ -52,12 +52,25 @@ function readDataJobName(dir) {
   return '';
 }
 
+// 新建批次元数据的统一形状（正常一轮 / 评分后自愈补写都走它）：字段只在这一处改
+function buildRunMeta({ source, job, count, extractAll, jobJd }) {
+  return {
+    source,
+    job: job || '',
+    count,
+    extractAll,
+    // 只有消息页勾了「指定目标岗位」才记这个开关；推荐/搜索页本来就按岗位 JD 评分
+    ...(jobJd ? { jobJd: true } : {}),
+    startedAt: new Date().toISOString(),
+  };
+}
+
 // 换了岗位 JD 之后改写批次元数据里的岗位名：否则下次「重新评分」还按旧名字去查，接着找不到
 function writeMetaJob(dir, jobName) {
   try {
     const meta = readRunMeta(dir) || {};
     meta.job = jobName;
-    writeFileSync(resolve(dir, '.run-meta.json'), JSON.stringify(meta, null, 2), 'utf-8');
+    writeRunMeta(dir, meta);
   } catch (e) {
     termLog(`[main] 改写 .run-meta.json 岗位名失败： ${e.message}`, 'stderr');
   }
@@ -83,7 +96,7 @@ async function resolveJobDescription(jobName) {
   }
 }
 
-async function runPipeline(count, skipExtract = false, extractAll = false, source = 'chat', job = '', enableCopy = true, resume = false, retry = false, rescoreDir = '') {
+async function runPipeline(count, skipExtract = false, extractAll = false, source = 'chat', job = '', enableCopy = true, resume = false, retry = false, rescoreDir = '', jobJd = false) {
   setCancelled(false);
   setSkipRecovered(false);
 
@@ -145,12 +158,12 @@ async function runPipeline(count, skipExtract = false, extractAll = false, sourc
       // job 数据里没有记录，仍取 meta。
       source = resolveBatchSource(OUTPUT_DIR, prevMeta);
       if (prevMeta?.job && !job) job = prevMeta.job;
+      // 「消息页按指定岗位评分」以本批次真实记录为准：重试/重评不能因为界面当前状态变了而换口径
+      jobJd = prevMeta?.jobJd === true;
     }
     if (!(skipExtract && prevMeta)) {
       try {
-        writeFileSync(resolve(OUTPUT_DIR, '.run-meta.json'), JSON.stringify({
-          source, job: job || '', count, extractAll, startedAt: new Date().toISOString(),
-        }, null, 2), 'utf-8');
+        writeRunMeta(OUTPUT_DIR, buildRunMeta({ source, job, count, extractAll, jobJd }));
       } catch (e) {
         termLog(`[main] 警告：写入 .run-meta.json 失败：${e.message}`, 'stderr');
       }
@@ -158,9 +171,9 @@ async function runPipeline(count, skipExtract = false, extractAll = false, sourc
 
     const isRecommendMode = source === 'recommend' || source === 'recommend-attach';
     const isSearchMode = source === 'search';
-    // 推荐页 / 搜索页的岗位描述来自软件内文件；沟通页的 JD 从 BOSS 页面读，不走这套检查。
-    // 与评分侧（提示词模板选型）共用同一个判据，别在这里另写一份
-    const usesFileJd = sourceUsesFileJd(source);
+    // 推荐页 / 搜索页的岗位描述来自软件内文件；消息页默认从 BOSS 页面读，
+    // 但勾了「指定目标岗位」时也改用软件内的 JD 文件（jobJd）。
+    // 判据只在 scoring.mjs 的 usesFileJd 定义一次，评分侧（提示词模板选型）用的是同一个
     // 非空 = 岗位描述没落实，评分不开始（随后按步骤 2 失败收尾，数据原样保留）
     let jdAbort = null;
 
@@ -183,7 +196,7 @@ async function runPipeline(count, skipExtract = false, extractAll = false, sourc
       pageLabel = '推荐牛人页';
     } else {
       scriptName = 'extract-candidates-full.mjs';
-      pageLabel = '沟通页';
+      pageLabel = '消息页';
     }
 
     // v1.4.6: Chrome 未运行时，自动启动 Chrome 并打开对应页面，
@@ -214,14 +227,19 @@ async function runPipeline(count, skipExtract = false, extractAll = false, sourc
       // 评分时换了岗位（旧名查不到 JD，用户当场重新指认）：整批都按新岗位的 JD 出题，
       // 结果里的岗位名也一并改成它（收尾时改写，见 incremental.mjs 的 finalizeScoring）
       jobNameOverride: '',
+      // 消息页勾了「指定目标岗位」时，整批都按这个岗位的 JD 出题、结果里的岗位名也统一成它。
+      // 为空表示按候选人各自投递的岗位评分（消息页默认行为）
+      jobForJd: jobJd ? job : '',
       // 评分器在发出第一批请求之前调一次：核对岗位描述。缺 → 弹窗问用户；取消 → 抛错停下整轮。
       // 放在这里而不是流水线开头，是因为提取要跑很久：改名可能发生在提取途中
       ensureJd: null,
     };
-    if (usesFileJd) {
+    if (usesFileJd(source, jobJd)) {
       scoreCtx.ensureJd = async () => {
-        // 岗位名取数据里记的那个（评分器就是按它找 JD 的）；数据还没写出来才退回界面传的
-        const initialName = readDataJobName(OUTPUT_DIR) || job || '';
+        // 岗位名：消息页指定了目标岗位就用它（数据里的 appliedJob 是候选人自己投的岗位，
+        // 不是要评的那个）；推荐/搜索页取数据里记的那个（评分器就是按它找 JD 的），
+        // 数据还没写出来才退回界面传的
+        const initialName = scoreCtx.jobForJd || readDataJobName(OUTPUT_DIR) || job || '';
         if (!initialName) {
           termLog('[AI评分] ⚠ 数据里没有记录岗位名，跳过岗位描述检查', 'stderr');
           return;
@@ -253,7 +271,7 @@ async function runPipeline(count, skipExtract = false, extractAll = false, sourc
       // 免得重试时卡片停在「等待中」、看着像跳过了这一步（步骤 2 下面统一报）
       sendProgress(1, 'done', 100, '候选人信息提取完成');
     } else if (!skipExtract) {
-      // 两种数量模式同一句话：消息里只报「在哪个页面扫」，勾不勾「提取全部」看不出差别
+      // 按数量提取与老批次的全量提取用同一句话：消息里只报「在哪个页面扫」，两种模式看不出差别
       sendProgress(1, 'running', 0, `正在扫描候选人列表（${pageLabel}）…`);
       const extractArgs = extractAll
         ? ['--all', '--output', resolve(OUTPUT_DIR, 'zhipin-candidates.json')]
@@ -271,6 +289,8 @@ async function runPipeline(count, skipExtract = false, extractAll = false, sourc
         extractArgs.push('--resume'); // v1.5.0: 继续提取，跳过已完成项
       }
       extractArgs.push('--enable-copy', enableCopy ? '1' : '0'); // v1.4.4 模拟复制开关
+      // 消息页勾了「指定目标岗位」：评分读软件里的岗位描述，提取侧不必再点开在线岗位 JD
+      if (jobJd) extractArgs.push('--job-jd');
 
       let extractPromise;
       try {
@@ -399,13 +419,13 @@ async function runPipeline(count, skipExtract = false, extractAll = false, sourc
           }
         } catch {}
         const resolved = resolveBatchSource(OUTPUT_DIR, readRunMeta(OUTPUT_DIR));
-        writeFileSync(metaPath, JSON.stringify({
+        writeRunMeta(OUTPUT_DIR, buildRunMeta({
           source: resolved,
           job: firstJob,
           count: typeof total === 'number' && total > 0 ? total : 0,
           extractAll,
-          startedAt: new Date().toISOString(),
-        }, null, 2), 'utf-8');
+          jobJd,
+        }));
         termLog(`[main] 自愈：补写缺失的 .run-meta.json（source=${resolved}）`);
       }
     } catch (e) {
@@ -423,7 +443,7 @@ async function runPipeline(count, skipExtract = false, extractAll = false, sourc
         throw new Error('未配置邮箱密码：请在「设置」填写邮箱密码后再发送邮件（若邮箱开启了「三方客户端安全密码」功能，须填写该密码，而非邮箱登录密码）');
       }
       // 邮件主题统一成「来源页 + 评分结果」，收件人一眼看出这批候选人是从哪个页面抓的
-      let emailSubject = '沟通页评分结果';
+      let emailSubject = '消息页评分结果';
       if (isRecommendMode) emailSubject = '推荐牛人页评分结果';
       else if (isSearchMode) emailSubject = '搜索页评分结果';
       // 发件邮箱 = 收件邮箱 = 填的邮箱（必须填完整邮箱，含 @；工具会分享给不同公司使用，不再自动补域名）

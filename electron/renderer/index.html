@@ -98,7 +98,7 @@
         <div class="toggle-group" id="source-toggle-group">
           <button class="toggle-btn active" data-source="recommend-attach">推荐牛人页</button>
           <button class="toggle-btn" data-source="search">搜索页</button>
-          <button class="toggle-btn" data-source="chat">沟通页</button>
+          <button class="toggle-btn" data-source="chat">消息页</button>
           <!-- 滑动指示条：放在按钮之后，悬停选中按钮时可借兄弟选择器加深它；JS 负责落位，pointer-events none 不挡点击 -->
           <span class="toggle-pill" aria-hidden="true"></span>
         </div>
@@ -128,17 +128,11 @@
                 </span>
               </span>
               <span class="count-unit">人</span>
-              <span id="extract-all-section">
-                <label class="checkbox-label">
-                  <input type="checkbox" id="extract-all" checked>
-                  <span>提取全部</span>
-                </label>
-              </span>
             </div>
           </div>
         </div>
 
-        <!-- 模拟复制 + 自动打招呼：同级次要选项，并排到同一行 -->
+        <!-- 模拟复制 + 消息页指定目标岗位 + 自动打招呼：同级次要选项，并排到同一行 -->
         <div class="config-opts-row">
           <div class="copy-opt-group">
             <label class="checkbox-label">
@@ -147,6 +141,12 @@
             </label>
             <button type="button" class="tip-icon" aria-label="建议在电脑闲置时开启，提取更快更准"><span class="tip" data-tip="建议在电脑闲置时开启，提取更快更准" aria-hidden="true"><svg class="tip-arrow" width="38.4" height="38.4" viewBox="0 0 24 24"><use href="#icon-arrow-drop-down"/></svg></span><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-info"/></svg></button>
           </div>
+          <!-- 只有消息页显示：勾选后按所选岗位在软件内的 JD 评分（默认勾选）。
+               放在「开启模拟复制提取」之后，与它同一行 -->
+          <label class="checkbox-label" id="job-jd-section" style="display:none;">
+            <input type="checkbox" id="job-jd-check" checked>
+            <span>指定目标岗位</span>
+          </label>
           <div class="auto-greet-section" id="auto-greet-section">
             <label class="checkbox-label">
               <input type="checkbox" id="auto-greet-check">

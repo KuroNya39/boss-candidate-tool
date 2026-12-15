@@ -108,14 +108,16 @@ function registerIPC() {
     if (hasRunningTask()) return { error: '已有任务运行中' };
     const count = opts?.count ?? 20;
     const skipExtract = opts?.skipExtract || false;
-    const extractAll = opts?.extractAll || false;
     const source = opts?.source || 'chat';
     const job = opts?.job || '';
     const enableCopy = opts?.enableCopy !== false; // v1.4.4 模拟复制开关，默认开启
+    // 消息页勾了「指定目标岗位」：评分改用该岗位在软件内的 JD（模板也跟着换）
+    const jobJd = opts?.useJobJd === true;
     // 出错页的「重试」：pipeline 按本轮记下的失败步数接着跑
     // （步骤 2 失败只重评分、步骤 3 失败只重新导出），不再从步骤 1 重新提取
     const retry = opts?.retry === true;
-    runPipeline(count, skipExtract, extractAll, source, job, enableCopy, false, retry);
+    // extractAll 恒 false：界面已按「提取数量」提取（续跑/重评老批次才从 meta 还原 --all）
+    runPipeline(count, skipExtract, false, source, job, enableCopy, false, retry, '', jobJd);
     return { ok: true };
   });
 
@@ -304,7 +306,7 @@ function registerIPC() {
           if (!info.isRunning && (info.hasScored || info.hasExcel)) continue;
         }
         // 来源标签：meta 明确写的页面优先，其次数据文件写明的页面（meta 丢失/被盖成 chat 也能还原），
-        // 都只是 chat/缺失才默认沟通页——避免推荐批次误标沟通，也避免沟通批次显示「未知来源」。
+        // 都只是 chat/缺失才默认消息页——避免推荐批次误标成消息页，也避免消息批次显示「未知来源」。
         info.meta = { ...(meta || {}), source: resolveBatchSource(dir, meta) };
         // 显示时间：归档名带 YYYYMMDD-HHMM；当前目录用元数据的 startedAt
         // （没有元数据时退回批次里最新数据文件的修改时间，避免显示「时间未知」）
@@ -441,7 +443,8 @@ function registerIPC() {
     const job = meta?.job || '';
     const extractAll = meta ? meta.extractAll !== false : true;
     const count = meta?.count || 0;
-    runPipeline(count, false, extractAll, source, job, true, true);
+    const jobJd = meta?.jobJd === true;
+    runPipeline(count, false, extractAll, source, job, true, true, false, '', jobJd);
     return { ok: true };
   });
 
@@ -457,7 +460,7 @@ function registerIPC() {
     if (!hasScorableCandidates(dirPath)) return { error: noScorableError };
     const isCurrent = isOutputDir(dirPath);
     // 输出目录里还躺着当前批次的结果 / 进度 / 扫描缓存。只把目标批次的数据塞进去会让两批文件混在
-    // 一起：流水线按残留文件判断来源，沟通页批次会被误当成推荐/搜索批次去做 JD 核对（沟通页数据
+    // 一起：流水线按残留文件判断来源，消息页批次会被误当成推荐/搜索批次去做 JD 核对（消息页数据
     // 里的岗位名是候选人投的岗位，不一定是软件里的岗位文件名），于是弹「请重新选择目标岗位」，
     // 还会换错提示词模板。先照常归档当前批次，输出目录里就只剩下面还原的这一批。
     if (!isCurrent) {
@@ -482,7 +485,7 @@ function registerIPC() {
     const job = meta?.job || '';
     const extractAll = meta ? meta.extractAll !== false : true;
     const count = meta?.count || 0;
-    // 批次元数据也一起还原：流水线按输出目录的 .run-meta.json 判断来源与岗位，缺了它又会退回
+    // 批次元数据也一起还原：流水线按输出目录的 .run-meta.json 判断来源、岗位与评分口径，缺了它又会退回
     // 当前批次的口径。旧批次没有 meta 时按解析出的来源/岗位补一份。
     if (!isCurrent) {
       try {
@@ -496,8 +499,9 @@ function registerIPC() {
         termLog(`[rescore] 还原批次元数据失败：${err.message}`, 'stderr');
       }
     }
-    // skipExtract=true；rescoreDir 让这轮结束后把结果写回原批次目录（覆盖旧评分）
-    runPipeline(count, true, extractAll, source, job, true, false, isCurrent ? '' : dirPath);
+    // skipExtract=true：pipeline 会读还原后的 meta 自己还原「指定目标岗位」（jobJd），不必再传。
+    // rescoreDir 让这轮结束后把结果写回原批次目录（覆盖旧评分）
+    runPipeline(count, true, extractAll, source, job, true, false, false, isCurrent ? '' : dirPath);
     return { ok: true };
   });
 

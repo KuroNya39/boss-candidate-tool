@@ -78,7 +78,7 @@ export async function prepareTab(targetId) {
 
 /**
  * 点击"在线简历"按钮，等待弹窗出现且尺寸稳定
- * 注：推荐牛人页直接点击卡片弹出简历，不需要此函数。仅沟通页需用。
+ * 注：推荐牛人页直接点击卡片弹出简历，不需要此函数。仅消息页需用。
  */
 export async function clickOnlineResume(targetId) {
   const result = await cdpEval(targetId, `(function(){
@@ -929,7 +929,7 @@ export function parseArgs() {
   for (let i = 0; i < args.length; i++) {
     if (args[i].startsWith('--')) {
       const key = args[i].slice(2);
-      if (key === 'all' || key === 'resume' || key === 'attach') {
+      if (key === 'all' || key === 'resume' || key === 'attach' || key === 'job-jd') {
         opts[key] = true;
       } else {
         opts[key] = args[i + 1];
@@ -957,6 +957,10 @@ export function parseArgs() {
   // v1.4.4：模拟复制开关（界面「开启模拟复制」传入 --enable-copy 1/0，默认开启）
   opts.enableCopy = opts['enable-copy'] !== '0';
   setEnableCopyFlag(opts.enableCopy);
+
+  // v1.27.0：消息页勾了「指定目标岗位」时主进程传裸开关 --job-jd。此时评分改读软件内的
+  // 岗位描述，提取侧不必再点开在线岗位 JD（省掉弹窗与等待）
+  opts.jobJd = Boolean(opts['job-jd']);
 
   // 记录本子进程的真实来源（主进程传入 --source，如 recommend-attach / search / chat）
   if (opts.source) setRunSource(opts.source);

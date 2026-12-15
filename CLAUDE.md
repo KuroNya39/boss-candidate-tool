@@ -28,7 +28,7 @@ scripts/extract-common.mjs              ← 提取共用：弹窗操作、截图
 scripts/progress-store.mjs              ← 扫描缓存 / 逐人进度 / 取消落盘 / 输出归档（.scan-cache.json 等）
 scripts/canvas-copy.mjs                 ← 模拟复制提取简历正文（真实 Ctrl+C / 拖拽选中 → 系统剪贴板）
 scripts/resume-parse.mjs                ← 简历文本 → 教育 / 工作经历（纯函数，提取与导出共用）
-scripts/extract-candidates-full.mjs     ← 沟通页提取
+scripts/extract-candidates-full.mjs     ← 消息页提取
 scripts/extract-recommend-candidates.mjs ← 推荐页提取
 scripts/extract-search-candidates.mjs   ← 搜索页提取
 scripts/greet-candidates.mjs            ← 批量打招呼
@@ -44,8 +44,8 @@ scripts/process-icon.mjs                ← 应用图标处理（缩放 + 圆角
 scripts/make-ico.mjs                    ← 生成 electron-builder 用的 .ico
 build.mjs                               ← 打包流水线（图标 → electron-builder → NSIS → release）
 
-config/scoring-prompt-with-jd.md    ← 评分提示词（推荐/搜索页）
-config/scoring-prompt-chat.md       ← 评分提示词（沟通页）
+config/scoring-prompt-with-jd.md    ← 评分提示词（推荐/搜索页；消息页勾「指定目标岗位」时也用它）
+config/scoring-prompt-chat.md       ← 评分提示词（消息页未勾「指定目标岗位」时）
 ```
 
 > `score-tiers` / `degree` 放在 `scripts/` 是有原因的：打包后 `scripts/` 在 `app.asar.unpacked`，
@@ -80,8 +80,9 @@ config/scoring-prompt-chat.md       ← 评分提示词（沟通页）
 
 ### 三种提取模式
 
-- **沟通页**（`/web/chat`）：点左侧候选人卡片取基本信息，`clickOnlineResume()` 打开在线简历浮层；
-  简历在 `.resume-detail` 里，内容在一个 iframe 中。
+- **消息页**（`/web/chat/index`）：点左侧候选人卡片取基本信息，`clickOnlineResume()` 打开在线简历浮层；
+  简历在 `.resume-detail` 里，内容在一个 iframe 中。找标签页时只认 `/web/chat/index`（与旧的裸 `/web/chat`），
+  不能只判 `includes('/web/chat')`——搜索页也在 `/web/chat/` 下，会附着到错误的标签页。
 - **推荐页**（`/web/chat/recommend`）：页面内容在 `<iframe name="recommendFrame">` 里，所有 DOM 操作走
   `iframeEval()`（在 iframe 的 `contentWindow` 求值）。点卡片直接弹简历（没有单独的「在线简历」按钮）。
   支持 `--attach` 手动筛选。
@@ -90,6 +91,27 @@ config/scoring-prompt-chat.md       ← 评分提示词（沟通页）
   `.boss-popup__wrapper.boss-dialog.dialog-lib-resume` → `.boss-popup__content` → `.resume-detail-wrap`
   → iframe（`c-resume`，与推荐页一样的跨域 OOPIF）。DOM 提取同样用 `findFrameInTree` + execution context。
   打招呼走 `--source search`。
+
+**消息页的「指定目标岗位」（v1.27.0，界面默认勾选）**：勾选时消息页与推荐/搜索页一样选一个目标岗位，
+评分改用该岗位在软件内的 JD 文件 + `scoring-prompt-with-jd.md`；取消勾选则回到老做法——按每位候选人
+投递的岗位分组、读 BOSS 页面上的岗位描述、用 `scoring-prompt-chat.md`。
+
+- 勾选状态随运行传成 `jobJd`，写进 `.run-meta.json` 的 `jobJd: true`（只有消息页勾选时才写）。
+  重试、继续提取、历史重新评分都从 meta 还原这个开关，不能凭界面当前状态猜。
+- 走哪份 JD / 模板只有一个判据：`scoring.mjs` 的 `usesFileJd(source, jobJd)`。`runPipeline` 拿它决定
+  要不要做 JD 核对闸门，`createPositionPromptBuilder` 拿它选模板——别在调用点再拼一次
+  `source !== 'chat' || jobJd`，两处一漂移就会出现「一边核对了 JD、另一边仍走 chat 模板」。
+  `scoreCtx.jobForJd` 存目标岗位名，`incremental.mjs` 用它统一分组（不再按候选人自己的 `appliedJob`）、
+  取 JD 与提示词模板，收尾时把结果里的 `appliedJob` 统一改成它（结果页 / Excel / 候选人索引口径一致）。
+- `createPositionPromptBuilder` 的第 4 个参数 `forceFileJd` 就是给这条路径用的（来源仍是 chat，
+  但模板按 JD 文件走）；`scoreCandidateList` 收尾补评也透传它（`incremental.mjs` 里按 `jobForJd` 算一次）。
+- 勾选时岗位必选、JD 为空会像推荐/搜索页一样拦下（界面检查 + 发第一批请求前的 `ensureJd` 双保险）；
+  取消勾选时不传岗位，避免把上次在推荐页选的岗位误写进这一批的 meta。
+- 勾选时提取子进程带 `--job-jd 1`（`parseArgs` → `opts.jobJd`）：消息页提取跳过「点开在线岗位 JD」
+  （`extractSingleCandidate` 的 2.5 步），评分读的是软件内的 JD、页面那份用不上，也省掉逐个开 JD 弹窗的等待
+  （原先按投递岗位缓存，同一岗位只开一次；勾选后连第一次也不开）。
+  取消勾选时照旧读页面 JD。
+- 「提取全部」已删除：消息页也按「提取数量」抓人。提取脚本的 `--all` 仍保留（命令行与老批次继续提取会用到）。
 
 ## 关键机制
 
@@ -119,9 +141,9 @@ config/scoring-prompt-chat.md       ← 评分提示词（沟通页）
   旧版 canvas 走 `tryExtractResumeTextByTrustedCopy()`。拖拽复制端点 `/canvas-copy`（`cdp-canvas-copy.mjs`，代理路由表只留一行转发）
   模拟「鼠标选中 → 滚动容器 → 底部延伸选中 → 真实 Ctrl+C」，Boss 的 copy 处理器把全文写进**系统剪贴板**
   （页面级拦截看不到），调用方用 PowerShell `Get-Clipboard` 读走（base64）。要点：
-  - 滚动容器各页不同（推荐/搜索页 `.resume-detail-wrap`，沟通页 `.resume-detail`）。端点从简历 iframe
+  - 滚动容器各页不同（推荐/搜索页 `.resume-detail-wrap`，消息页 `.resume-detail`）。端点从简历 iframe
     向上探测「可滚动」祖先；`overflowY` 须**同时接受 hidden**（Boss 弹窗常隐藏滚动条，只认 auto/scroll/overlay
-    会把沟通页的 `.resume-detail` 排除 → scrollMax=0 → 复制不全）。结果缓存到
+    会把消息页的 `.resume-detail` 排除 → scrollMax=0 → 复制不全）。结果缓存到
     `window.__resumeScrollEl` / `__resumeOuterMax` / `__resumeInnerMax` / `__resumeIframe`。
   - 外层容器不可滚时兜底滚 c-resume iframe 内部文档（`idoc.documentElement.scrollTop`）。
   - reset 时先短轮询归顶（≤2s），卡死才重载 c-resume iframe 再轮询（确定性回顶）。
@@ -323,10 +345,11 @@ config/scoring-prompt-chat.md       ← 评分提示词（沟通页）
   `display` 都是 `flex`，否则一次 Esc 关两层。`openDialog`/`closeDialog` 的焦点按层栈（`dialogFocusStack`）
   管理保留，供确认弹窗这类真正的叠层使用。
 - **历史批次「评分」要连批次元数据一起还原**（`ipc.mjs` 的 `rescore-from-history`）：它只把候选人数据搬回
-  输出目录，`.run-meta.json` 仍是当前批次那份；流水线按输出目录的 meta 判断来源，沟通页批次会被误当成
-  推荐/搜索批次去做 JD 核对（沟通页数据里的岗位名是候选人投的岗位，不一定是软件里的岗位文件名），于是弹
+  输出目录，`.run-meta.json` 仍是当前批次那份；流水线按输出目录的 meta 判断来源，消息页批次会被误当成
+  推荐/搜索批次去做 JD 核对（消息页数据里的岗位名是候选人投的岗位，不一定是软件里的岗位文件名），于是弹
   「请重新选择目标岗位」、还可能换错提示词模板。恢复数据后要把该批次的 `.run-meta.json` 一并写回
-  （没有就按解析出的来源/岗位补一份）。这一轮评分 + 导出都成功后，`runPipeline` 的 `rescoreDir`
+  （没有就按解析出的来源/岗位补一份；消息页的 `jobJd` 也靠它还原，否则会退回按投递岗位评分）。
+  这一轮评分 + 导出都成功后，`runPipeline` 的 `rescoreDir`
   参数负责把新的 `scored-candidates.json`、`candidates.xlsx` 和 meta 覆盖回原批次目录——不写回的话，
   历史批次永远停在上一次的分数上。
   输出目录那份「重评工作副本」不该在历史记录里再占一条（否则出现两份看起来一样、分数不同的记录）：
@@ -369,7 +392,7 @@ config/scoring-prompt-chat.md       ← 评分提示词（沟通页）
 ```bash
 npm start                                      # 运行应用（GUI）
 node scripts/cdp-proxy.mjs                     # 单独跑 CDP 代理（调试）
-node scripts/extract-candidates-full.mjs --count 20        # 沟通页提取
+node scripts/extract-candidates-full.mjs --count 20        # 消息页提取
 node scripts/extract-recommend-candidates.mjs --all        # 推荐页提取
 node scripts/extract-search-candidates.mjs --attach --count 20   # 搜索页（挂到已打开的标签页）
 node scripts/extract-candidates-full.mjs --resume --count 20     # 断点续跑

@@ -9,7 +9,7 @@ const HISTORY_SOURCE_LABELS = {
   'recommend-attach': '推荐牛人页',
   recommend: '推荐牛人页',
   search: '搜索页',
-  chat: '沟通页',
+  chat: '消息页',
 };
 
 function historySourceLabel(meta) {

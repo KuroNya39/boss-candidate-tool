@@ -826,7 +826,7 @@ const server = http.createServer(async (req, res) => {
     // 用户切到别的标签页后，即使解除了冻结/节能，隐藏页面的合成器也可能停止出帧，
     // Page.captureScreenshot 会一直收不到画面而卡到 CDP 超时（30s）。
     // Target.activateTarget 让标签页真实可见 → 合成恢复 → 截图稳定。
-    // 副作用：提取期间 Boss 页会保持在最前（用户已接受「沟通页保持最前」）。
+    // 副作用：提取期间 Boss 页会保持在最前（用户已接受「消息页保持最前」）。
     else if (pathname === '/activate') {
       const resp = await sendCDP('Target.activateTarget', { targetId: q.target }, null);
       res.end(JSON.stringify({ ok: !resp.error, error: resp.error?.message }));

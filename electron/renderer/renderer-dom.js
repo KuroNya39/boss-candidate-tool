@@ -70,8 +70,8 @@ const batchDetailStatRate = document.getElementById('batch-detail-stat-rate');
 const countInput = document.getElementById('count-input');
 const countInc = document.getElementById('count-inc'); // 提取数量自绘步进箭头（原生 spin 已隐藏）
 const countDec = document.getElementById('count-dec');
-const extractAllCheck = document.getElementById('extract-all');
-const extractAllSection = document.getElementById('extract-all-section');
+const jobJdCheck = document.getElementById('job-jd-check');
+const jobJdSection = document.getElementById('job-jd-section');
 const enableCopyCheck = document.getElementById('enable-copy');
 const outputDirSpan = document.getElementById('output-dir');
 const runGridMain = document.getElementById('run-grid-main');
@@ -96,8 +96,15 @@ let jobList = [];
 let jobSearchText = []; // 与 jobList 同序的「可搜索文本」（岗位名原文 + 拼音首字母），随列表一起刷新
 let jobSearchQuery = ''; // 目标岗位搜索词（实时过滤岗位列表）
 let selectedSource = 'chat'; // 当前选中的提取来源
+// 本次运行要不要按「软件内的岗位描述」评分，以及要不要带岗位：
+// 推荐牛人页 / 搜索页本就必选；消息页看「指定目标岗位」是否勾选。
+// 岗位选择框显隐、开始 / 重试时传的岗位都从这一处取，别各自再拼一遍条件
+function runJobPlan(src = selectedSource) {
+  const useJobJd = src === 'chat' && jobJdCheck.checked;
+  return { useJobJd, needsJob: src === 'recommend-attach' || src === 'search' || useJobJd };
+}
 // 打招呼只在推荐牛人页的名单上点按钮；recommend 系来源统一归 recommend
-// （搜索/沟通页不显示打招呼面板，不会走到这）。放最先加载的 dom，供 greet/ipc 共用
+// （搜索/消息页不显示打招呼面板，不会走到这）。放最先加载的 dom，供 greet/ipc 共用
 function greetSource() {
   return selectedSource === 'search' ? 'search' : 'recommend';
 }

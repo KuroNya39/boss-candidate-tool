@@ -7,7 +7,7 @@ import { parseWorkExperienceFromResume } from './resume-parse.mjs';
 
 // ===== 字段配置 =====
 // ===== 卡片文字兜底识别 =====
-// 活跃度、求职状态这两项只有部分页面有独立的 DOM 元素（沟通页的活跃度、搜索页的求职状态），
+// 活跃度、求职状态这两项只有部分页面有独立的 DOM 元素（消息页的活跃度、搜索页的求职状态），
 // 其余情况靠整张卡片的文字兜底：提取时卡片全文都存进了 rawVisibleText，
 // 而 BOSS 的措辞就那么几种固定说法——按固定说法精确匹配即可，认不到就留空，不会认错。
 const ACTIVE_STATUS_RE = /(刚刚|今日|昨日|本周|本月|半年内|近\s*\d+\s*天|\d+\s*(?:日|天|周|月)内)\s*活跃/;
@@ -131,7 +131,7 @@ function findLabeled(text, re) {
 }
 
 export function activeStatusOf(c) {
-  // 沟通页有独立元素（basicInfo.activeStatus），最准
+  // 消息页有独立元素（basicInfo.activeStatus），最准
   if (c.basicInfo?.activeStatus) return c.basicInfo.activeStatus;
   const m = textOf(c).match(ACTIVE_STATUS_RE);
   return m ? m[0] : '';
@@ -154,7 +154,7 @@ export function jobStatusOf(c) {
 // （两种排版已在 parseExpectSection 里归一）→ 简历正文里带标签的写法
 // （期望薪资在搜索页是 basicInfo.expectSalary，其余页面是 positionInfo.expectSalary，两个都认）
 //
-// 老版本沟通页解析按空白硬切「城市 · 期望职位 薪资」：「互联网（行业 ） 20-30K」会被切成
+// 老版本消息页解析按空白硬切「城市 · 期望职位 薪资」：「互联网（行业 ） 20-30K」会被切成
 // 职位「互联网（行业」、薪资「）」，带「·」的职位也会被截成第一段（「兼职·其他生产制造职位」→「兼职」）。
 // 卡片原文存在 rawVisibleText 里，重导历史批次时用整行解析校正这三类坏值。
 // 语法与提取端 extract-candidates-full.mjs 的卡片解析一致；那边跑在页面里，跨进程无法共用代码。
@@ -166,7 +166,7 @@ const parseCardExpectLine = memoByCandidate((c) => {
   let rest = m[1].trim();
   const out = {};
   const dot = rest.indexOf('·');
-  if (dot <= 0) return null; // 只有沟通页是「城市 · 职位」写法，其它页面的卡片文案不按这套解析
+  if (dot <= 0) return null; // 只有消息页是「城市 · 职位」写法，其它页面的卡片文案不按这套解析
   out.expectCity = rest.slice(0, dot).trim();
   rest = rest.slice(dot + 1).trim();
   const salary = rest.match(CARD_SALARY_TAIL_RE);

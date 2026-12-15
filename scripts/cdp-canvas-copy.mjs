@@ -33,7 +33,7 @@ export async function handleCanvasCopy({ q, res, ensureSession, sendCDP, sleep }
   };
   // 0) 轻量归零：canvas translateY 由 Boss 内部状态驱动，直接改滚动容器 scrollTop 同步不稳定
   //    （连续调用时 DOM scrollTop 归零但 canvas 停在底部 → 卡死态，滚轮也救不回）。普通情况（新弹窗）这样够用。
-  //    滚动容器各页面不同：推荐/搜索页=.resume-detail-wrap，沟通页=.resume-detail；
+  //    滚动容器各页面不同：推荐/搜索页=.resume-detail-wrap，消息页=.resume-detail；
   //    优先用 info 阶段缓存的 window.__resumeScrollEl，拿不到再按容器名找。
   const resetJs = `(function(){
     function firstByName(doc,name){ var fs=doc.querySelectorAll('iframe'); for(var i=0;i<fs.length;i++){if(fs[i].name===name)return fs[i];} return null; }
@@ -62,10 +62,10 @@ export async function handleCanvasCopy({ q, res, ensureSession, sendCDP, sleep }
     iframe.src = iframe.src; return 'reloading';
   })()`;
   await sendCDP('Runtime.evaluate', { expression: resetJs, returnByValue: true }, sid);
-  // 1) 主页面穿透（通用，推荐页/搜索页/沟通页都支持）：
+  // 1) 主页面穿透（通用，推荐页/搜索页/消息页都支持）：
   //    找简历弹窗容器（.resume-detail-wrap 或 .resume-detail）→ 其内简历 iframe → canvas；
   //    用 frameOffset 逐层累加 iframe 偏移到主视口坐标。
-  //    滚动容器各页面不同（推荐/搜索页=.resume-detail-wrap，沟通页=.resume-detail），
+  //    滚动容器各页面不同（推荐/搜索页=.resume-detail-wrap，消息页=.resume-detail），
   //    从简历 iframe 向上探测「真正可滚动」的祖先作为滚动容器，缓存到 window.__resumeScrollEl 供滚动阶段复用。
   const infoJs = `(function(){
     function firstByName(doc,name){ var fs=doc.querySelectorAll('iframe'); for(var i=0;i<fs.length;i++){if(fs[i].name===name)return fs[i];} return null; }
@@ -87,7 +87,7 @@ export async function handleCanvasCopy({ q, res, ensureSession, sendCDP, sleep }
       var cs = window.getComputedStyle ? window.getComputedStyle(el) : null;
       var oy = cs ? (cs.overflowY || '') : '';
       // 需同时接受 hidden：Boss 弹窗滚动容器常为 overflow:hidden（隐藏滚动条，但 scrollTop 仍可滚）。
-      // 只认 auto/scroll/overlay 会把沟通页的 .resume-detail 排除 → scrollMax=0 → 复制不全。
+      // 只认 auto/scroll/overlay 会把消息页的 .resume-detail 排除 → scrollMax=0 → 复制不全。
       if (oy === 'auto' || oy === 'scroll' || oy === 'overlay' || oy === 'hidden') return el;
       return null;
     }
@@ -141,7 +141,7 @@ export async function handleCanvasCopy({ q, res, ensureSession, sendCDP, sleep }
       return false;
     }
     // 同一文档里可能同时挂着多份简历弹窗（残留的那份 + 当前这份，位置尺寸几乎一样），
-    // querySelector 只拿第一个：沟通页会挑中看不见的那份 → 拖动落在别的简历上，
+    // querySelector 只拿第一个：消息页会挑中看不见的那份 → 拖动落在别的简历上，
     // 页面看着不滚动、起点也错位。这里靠命中测试（浏览器自己判断谁在最上层）挑，
     // 拿不到的再退回按可见面积挑，保证不会挑不出东西。
     var bestOnTop = null, bestAny = null, cands = [];
@@ -186,7 +186,7 @@ export async function handleCanvasCopy({ q, res, ensureSession, sendCDP, sleep }
       var off = frameOffset(iframe);
       var sc = findScrollEl(iframe, doc);
       var outerMax = Math.max(0, sc.scrollHeight - sc.clientHeight);
-      // iframe 内部滚动兜底：若外层容器不可滚（沟通页个别情况），简历可能改在 c-resume iframe 内部滚动
+      // iframe 内部滚动兜底：若外层容器不可滚（消息页个别情况），简历可能改在 c-resume iframe 内部滚动
       var idocSH = 0, idocVH = 0, innerMax = 0;
       try {
         idocSH = (idoc.documentElement ? idoc.documentElement.scrollHeight : 0) || (idoc.body ? idoc.body.scrollHeight : 0);

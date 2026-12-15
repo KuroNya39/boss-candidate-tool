@@ -54,7 +54,7 @@ export function writeRunMeta(dir, meta) {
 // 读取某目录批次的「数据自带页面证据」：提取子进程已把 --source 写进扫描缓存/进度/结果文件，
 // 这些文件只会由「真正跑过该页面的那次提取」生成。而 .run-meta.json 可能因评分流程/旧版 bug
 // 丢失或被覆盖成 chat，评分兜底还可能把错误的 chat 一路写进结果文件——
-// 故 'chat' 只是默认值、不算证据（真·沟通页批次靠 meta 里的 chat 记录），
+// 故 'chat' 只是默认值、不算证据（真正的消息页批次靠 meta 里的 chat 记录），
 // 只有数据明确写了推荐/搜索等具体页面时才以它为准，优先级同 readScorableCandidates：
 // 完整输出 → 进度 → 扫描缓存 → 评分结果。
 export function readBatchSource(dir) {
@@ -77,8 +77,8 @@ export function readBatchSource(dir) {
 // 综合判断某目录批次在界面上应显示/续跑/评分所用的「页面来源」：
 // 1) meta 里明确写了具体页面（推荐/搜索，非默认占位 chat）= 用户那批实际选的页面，最可信，直接用；
 // 2) meta 只是 chat 或缺失（可能是旧版把别的页面盖成 chat，或 meta 丢失）→ 若数据里写了具体页面则以数据为准；
-// 3) 都没线索才退回 chat（沟通页是默认来源；真·沟通批次的 meta 本就记 chat）。
-// 这样既不会让推荐批次被误标成沟通，也不会让沟通批次因 meta 丢失而显示「未知来源」。
+// 3) 都没线索才退回 chat（消息页是默认来源；真正的消息页批次 meta 本就记 chat）。
+// 这样既不会让推荐批次被误标成消息页，也不会让消息页批次因 meta 丢失而显示「未知来源」。
 export function resolveBatchSource(dir, meta) {
   const metaSrc = meta?.source;
   if (metaSrc && metaSrc !== 'chat') return metaSrc;

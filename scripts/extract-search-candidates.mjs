@@ -421,7 +421,7 @@ async function scanAllCards(targetId, opts = {}) {
     }
     prevScrollTop = scrollResult.scrollTop;
 
-    // v1.9.10: 1500-3000 → 300-600（与沟通页扫描同节奏，提速）
+    // v1.9.10: 1500-3000 → 300-600（与消息页扫描同节奏，提速）
     await randomDelay(300, 600);
   }
 
