@@ -6,7 +6,7 @@ import { archiveOldOutput, cleanupCacheFiles, hasBatchData } from '../scripts/pr
 import { termLog } from './util.mjs';
 import { OUTPUT_DIR, apiConfig, cancelled, setCancelled, skipRecovered, setSkipRecovered, skipToScoring, setSkipToScoring, setExportMailResult, exportMailResult, actualExportPath, setRunActive, currentProcess, sendStdinSignal } from './state.mjs';
 import { sendProgress, sendDone, sendError, requestJdDecision } from './window.mjs';
-import { readRunMeta, writeRunMeta, resolveBatchSource, listArchiveDirs } from './archive.mjs';
+import { readRunMeta, writeRunMeta, buildRunMeta, resolveBatchSource, listArchiveDirs } from './archive.mjs';
 import { hasScorableCandidates, restoreScorableCandidates, nonEmptyCandidates, usesFileJd } from './scoring.mjs';
 import { runIncrementalScoring, cleanupTempFiles } from './incremental.mjs';
 import { CONFIG_DIR, inspectJobDescription } from './config.mjs';
@@ -52,19 +52,6 @@ function readDataJobName(dir) {
   return '';
 }
 
-// 新建批次元数据的统一形状（正常一轮 / 评分后自愈补写都走它）：字段只在这一处改
-function buildRunMeta({ source, job, count, extractAll, jobJd }) {
-  return {
-    source,
-    job: job || '',
-    count,
-    extractAll,
-    // 只有消息页勾了「指定目标岗位」才记这个开关；推荐/搜索页本来就按岗位 JD 评分
-    ...(jobJd ? { jobJd: true } : {}),
-    startedAt: new Date().toISOString(),
-  };
-}
-
 // 换了岗位 JD 之后改写批次元数据里的岗位名：否则下次「重新评分」还按旧名字去查，接着找不到
 function writeMetaJob(dir, jobName) {
   try {
@@ -96,7 +83,21 @@ async function resolveJobDescription(jobName) {
   }
 }
 
-async function runPipeline(count, skipExtract = false, extractAll = false, source = 'chat', job = '', enableCopy = true, resume = false, retry = false, rescoreDir = '', jobJd = false) {
+// 运行参数用具名字段：调用点大多只关心其中两三个，位置参数排到第 10 个时
+// `false, ''` 这类占位就读不出含义了，加一个开关还得回头改每个调用点。
+async function runPipeline({
+  count = 20,
+  skipExtract = false,
+  extractAll = false,
+  source = 'chat',
+  job = '',
+  enableCopy = true,
+  resume = false,
+  retry = false,
+  rescoreDir = '',
+  // 消息页勾了「指定目标岗位」：评分改用该岗位在软件内的 JD（提示词模板也跟着换）
+  jobJd = false,
+} = {}) {
   setCancelled(false);
   setSkipRecovered(false);
 

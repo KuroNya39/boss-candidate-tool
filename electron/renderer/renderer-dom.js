@@ -97,11 +97,14 @@ let jobSearchText = []; // 与 jobList 同序的「可搜索文本」（岗位�
 let jobSearchQuery = ''; // 目标岗位搜索词（实时过滤岗位列表）
 let selectedSource = 'chat'; // 当前选中的提取来源
 // 本次运行要不要按「软件内的岗位描述」评分，以及要不要带岗位：
-// 推荐牛人页 / 搜索页本就必选；消息页看「指定目标岗位」是否勾选。
-// 岗位选择框显隐、开始 / 重试时传的岗位都从这一处取，别各自再拼一遍条件
+// 推荐/搜索页本就必选；消息页看「指定目标岗位」是否勾选。
+// 岗位选择框显隐、开始 / 重试时传的岗位都从这一处取，别各自再拼一遍条件。
+// needsJob 与主进程 scoring.mjs 的 usesFileJd 同一句式（非消息页一律要用岗位），
+// 两个进程各读各的来源，形状一致才不会一边藏了选择框、另一边还在要岗位。
 function runJobPlan(src = selectedSource) {
   const useJobJd = src === 'chat' && jobJdCheck.checked;
-  return { useJobJd, needsJob: src === 'recommend-attach' || src === 'search' || useJobJd };
+  const needsJob = src !== 'chat' || useJobJd;
+  return { useJobJd, needsJob, job: needsJob ? selectedJob : '' };
 }
 // 打招呼只在推荐牛人页的名单上点按钮；recommend 系来源统一归 recommend
 // （搜索/消息页不显示打招呼面板，不会走到这）。放最先加载的 dom，供 greet/ipc 共用

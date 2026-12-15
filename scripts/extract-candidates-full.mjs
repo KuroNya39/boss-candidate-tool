@@ -1000,7 +1000,7 @@ installStdinControls(doCleanup);
 
 /**
  * 提取单个候选人的基础信息、岗位描述、在线简历
- * @param {object} ctx - 共享上下文 { worker, outputPath, tempDir, jobDescCache, processedGeekIds, candidates, prevOcrRef, targetId, skipJobDesc }
+ * @param {object} ctx - 共享上下文 { worker, outputPath, tempDir, jobDescCache, processedGeekIds, candidates, prevOcrRef, targetId, jobJd }
  */
 async function extractSingleCandidate(targetId, geekId, listName, globalIndex, totalCount, ctx) {
   const { worker, outputPath, tempDir, jobDescCache, prevOcrRef } = ctx;
@@ -1040,7 +1040,7 @@ async function extractSingleCandidate(targetId, geekId, listName, globalIndex, t
 
     // 2.5 提取岗位描述（勾了「指定目标岗位」时跳过：评分读软件内的 JD，页面这份用不上）
     const appliedJob = candidateData.positionInfo?.appliedJob || '';
-    if (!ctx.skipJobDesc && appliedJob) {
+    if (appliedJob && !ctx.jobJd) {
       const cached = jobDescCache.get(appliedJob);
       if (cached) {
         candidateData.jobDescription = cached;
@@ -1291,8 +1291,9 @@ async function main() {
   const alreadyDone = processedGeekIds.size;
   const jobDescCache = new Map();
   const prevOcrRef = { current: Promise.resolve() };
-  // skipJobDesc：勾了「指定目标岗位」时为 true——评分读软件内的 JD，提取时不必再点开在线岗位 JD
-  const ctx = { worker, outputPath, tempDir, jobDescCache, processedGeekIds, candidates, prevOcrRef, targetId, skipJobDesc: opts.jobJd };
+  // jobJd：勾了「指定目标岗位」时为 true——评分读软件内的 JD，提取时不必再点开在线岗位 JD
+  // （名字与主进程传下来的 --job-jd 同一个，不在半路改名/取反）
+  const ctx = { worker, outputPath, tempDir, jobDescCache, processedGeekIds, candidates, prevOcrRef, targetId, jobJd: opts.jobJd };
 
   console.log(`待提取：${toProcess.length} 人（已完成 ${alreadyDone}，总计 ${totalCount}）\n`);
 

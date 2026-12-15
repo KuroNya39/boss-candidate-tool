@@ -51,6 +51,19 @@ export function writeRunMeta(dir, meta) {
   writeFileSync(resolve(dir, '.run-meta.json'), JSON.stringify(meta, null, 2), 'utf-8');
 }
 
+// 新建批次元数据的统一形状（正常一轮 / 评分后自愈补写 / 旧批次补 meta 都走它）：字段只在这一处改
+export function buildRunMeta({ source, job, count, extractAll, jobJd }) {
+  return {
+    source,
+    job: job || '',
+    count,
+    extractAll,
+    // 只有消息页勾了「指定目标岗位」才记这个开关；推荐/搜索页本来就按岗位 JD 评分
+    ...(jobJd ? { jobJd: true } : {}),
+    startedAt: new Date().toISOString(),
+  };
+}
+
 // 读取某目录批次的「数据自带页面证据」：提取子进程已把 --source 写进扫描缓存/进度/结果文件，
 // 这些文件只会由「真正跑过该页面的那次提取」生成。而 .run-meta.json 可能因评分流程/旧版 bug
 // 丢失或被覆盖成 chat，评分兜底还可能把错误的 chat 一路写进结果文件——

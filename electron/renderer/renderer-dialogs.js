@@ -360,9 +360,8 @@ function selectSource(source, btn) {
   const isAttach = source === 'recommend-attach';
   const isSearch = source === 'search';
   const isChat = source === 'chat';
-  // 岗位选择框的显隐：推荐/搜索页恒显示，消息页看「指定目标岗位」是否勾选
-  syncJobSelectorVisibility(source);
-  jobJdSection.style.display = isChat ? '' : 'none';
+  // 岗位相关控件的显隐：推荐/搜索页恒显示，消息页看「指定目标岗位」是否勾选
+  syncJobSelectorVisibility();
   if (isAttach) updateJobDisplay();
   // 自动打招呼只用于推荐牛人页，不用于消息页和搜索页（搜索页打招呼需畅聊卡）。
   // 切走只藏整块、不动勾选：勾选是用户偏好，切走再切回应原样保留（不再置 false——
@@ -371,12 +370,15 @@ function selectSource(source, btn) {
   if (btn) slideSourcePill(btn); // 指示条滑到新选中的档
 }
 
-// 岗位选择框显隐的唯一实现（切来源、勾/取消「指定目标岗位」都走它）：
-// 「目标岗位」那一格是否占位由 runGridMain 的 has-job 决定，故两行要一起改
-function syncJobSelectorVisibility(src = selectedSource) {
-  const show = runJobPlan(src).needsJob;
+// 岗位相关控件的显隐唯一实现（切来源、勾/取消「指定目标岗位」都走它），
+// 一律读 selectedSource，调用方不必再回传一遍来源：
+// 「目标岗位」那一格是否占位由 runGridMain 的 has-job 决定，故两行要一起改；
+// 「指定目标岗位」开关只在消息页出现（推荐/搜索页本就按岗位 JD 评分，没得选）
+function syncJobSelectorVisibility() {
+  const show = runJobPlan().needsJob;
   jobSelectSection.style.display = show ? 'flex' : 'none';
   runGridMain.classList.toggle('has-job', show);
+  jobJdSection.style.display = selectedSource === 'chat' ? '' : 'none';
 }
 
 // 消息页的「指定目标岗位」开关：只切换岗位选择框的显隐，不动已选岗位

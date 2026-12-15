@@ -19,7 +19,7 @@ import {
   cdpStatus, setCdpStatus,
 } from './state.mjs';
 import { CONFIG_DIR, saveApiConfig, listRecommendJobs, addRecommendJob, getRecommendJobDesc, inspectJobDescription, updateRecommendJob, renameRecommendJob, deleteRecommendJob } from './config.mjs';
-import { isHistoryDir, listArchiveDirs, readRunMeta, resolveBatchSource, restoreHistoryToOutput, writeRunMeta } from './archive.mjs';
+import { isHistoryDir, listArchiveDirs, readRunMeta, buildRunMeta, resolveBatchSource, restoreHistoryToOutput, writeRunMeta } from './archive.mjs';
 import { archiveRootFor, archiveOldOutput, hasBatchData, parseArchiveStamp } from '../scripts/progress-store.mjs';
 import { searchCandidateIndex, clearCandidateIndex } from './candidate-index.mjs';
 import { historyUsageBytes, candidateUsageBytes } from './data-usage.mjs';
@@ -117,7 +117,7 @@ function registerIPC() {
     // （步骤 2 失败只重评分、步骤 3 失败只重新导出），不再从步骤 1 重新提取
     const retry = opts?.retry === true;
     // extractAll 恒 false：界面已按「提取数量」提取（续跑/重评老批次才从 meta 还原 --all）
-    runPipeline(count, skipExtract, false, source, job, enableCopy, false, retry, '', jobJd);
+    runPipeline({ count, skipExtract, source, job, enableCopy, retry, jobJd });
     return { ok: true };
   });
 
@@ -444,7 +444,7 @@ function registerIPC() {
     const extractAll = meta ? meta.extractAll !== false : true;
     const count = meta?.count || 0;
     const jobJd = meta?.jobJd === true;
-    runPipeline(count, false, extractAll, source, job, true, true, false, '', jobJd);
+    runPipeline({ count, extractAll, source, job, resume: true, jobJd });
     return { ok: true };
   });
 
@@ -489,7 +489,8 @@ function registerIPC() {
     // 当前批次的口径。旧批次没有 meta 时按解析出的来源/岗位补一份。
     if (!isCurrent) {
       try {
-        const base = meta || { source, job, count, extractAll, startedAt: new Date().toISOString() };
+        // 老批次没有 meta：用同一套形状补一份（存下来没有 jobJd，补出来的也不该有）
+        const base = meta || buildRunMeta({ source, job, count, extractAll, jobJd: false });
         // rescoredFrom 标记「当前目录里这份是某个历史批次的重评工作副本」：跑完原批次会被原地覆盖，
         // 这份副本不该在历史记录里再占一条（否则出现两份看起来一样、分数却不同的记录）。
         // 存目录名而不是绝对路径：只用到「这是哪一批」和名字里的时间，换输出目录后路径会失效。
@@ -501,7 +502,7 @@ function registerIPC() {
     }
     // skipExtract=true：pipeline 会读还原后的 meta 自己还原「指定目标岗位」（jobJd），不必再传。
     // rescoreDir 让这轮结束后把结果写回原批次目录（覆盖旧评分）
-    runPipeline(count, true, extractAll, source, job, true, false, false, isCurrent ? '' : dirPath);
+    runPipeline({ count, skipExtract: true, extractAll, source, job, rescoreDir: isCurrent ? '' : dirPath });
     return { ok: true };
   });
 
